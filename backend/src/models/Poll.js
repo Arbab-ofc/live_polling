@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 
 const optionSchema = new mongoose.Schema({
   text: { type: String, required: true },
-  votes: { type: Number, default: 0 }
+  votes: { type: Number, default: 0 },
+  isCorrect: { type: Boolean, default: false }
 }, { _id: false });
 
 const questionSchema = new mongoose.Schema({
@@ -16,6 +17,7 @@ const questionSchema = new mongoose.Schema({
   studentAnswers: [{
     socketId: String,
     studentName: String,
+    tabId: String,
     optionIndex: Number,
     submittedAt: Date
   }]
@@ -48,5 +50,3 @@ const pollSchema = new mongoose.Schema({
 });
 
 export default mongoose.models.Poll || mongoose.model('Poll', pollSchema);
-
-

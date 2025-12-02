@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { pollAPI } from '../services/api';
 
 function PollHistory() {
   const { pollId } = useParams();
   const navigate = useNavigate();
+  const { teacherToken } = useSelector((state) => state.auth);
   const [poll, setPoll] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!teacherToken) {
+      navigate('/teacher/login');
+      return;
+    }
+
     const fetchPoll = async () => {
       try {
         const pollData = await pollAPI.getPoll(pollId);
@@ -20,10 +27,10 @@ function PollHistory() {
       }
     };
 
-    if (pollId) {
+    if (pollId && teacherToken) {
       fetchPoll();
     }
-  }, [pollId]);
+  }, [pollId, teacherToken, navigate]);
 
   if (loading) {
     return (
@@ -47,7 +54,7 @@ function PollHistory() {
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold">View Poll History</h1>
           <button
-            onClick={() => navigate('/teacher/dashboard')}
+            onClick={() => navigate(`/teacher/dashboard?pollId=${pollId}`)}
             className="text-primary-light hover:underline"
           >
             ← Back to Dashboard
@@ -102,5 +109,3 @@ function PollHistory() {
 }
 
 export default PollHistory;
-
-

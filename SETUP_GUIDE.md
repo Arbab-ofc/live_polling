@@ -134,8 +134,8 @@ cp .env.example .env
 3. **Edit .env file:**
 
 ```env
-VITE_API_URL=http://localhost:5000
-VITE_SOCKET_URL=http://localhost:5000
+VITE_API_URL=http://localhost:3000
+VITE_SOCKET_URL=http://localhost:3000
 ```
 
 **For local development, these are correct as-is.**
@@ -432,5 +432,4 @@ If you encounter issues:
 ---
 
 **Congratulations! 🎉 Your Live Polling System is now deployed!**
-
 

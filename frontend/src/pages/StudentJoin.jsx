@@ -45,7 +45,7 @@ function StudentJoin() {
       return;
     }
 
-    // Validate poll ID format (should be MongoDB ObjectId format - 24 hex characters)
+    
     if (!/^[a-f0-9]{24}$/i.test(finalPollId)) {
       setError('Invalid Poll ID format. Please enter a valid Poll ID from your teacher.');
       return;

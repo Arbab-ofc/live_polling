@@ -55,7 +55,7 @@ router.post('/', verifyTeacher, async (req, res) => {
 });
 
 // GET /api/polls/:pollId - Get poll details
-router.get('/:pollId', async (req, res) => {
+router.get('/:pollId', verifyTeacher, async (req, res) => {
   try {
     const poll = await Poll.findById(req.params.pollId);
     
@@ -71,5 +71,4 @@ router.get('/:pollId', async (req, res) => {
 });
 
 export default router;
-
 

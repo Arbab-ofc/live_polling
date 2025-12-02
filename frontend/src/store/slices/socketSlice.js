@@ -7,6 +7,7 @@ const initialState = {
   studentName: null,
   hasAnswered: false,
   kickedOut: false,
+  chatMessages: [],
 };
 
 const socketSlice = createSlice({
@@ -31,12 +32,22 @@ const socketSlice = createSlice({
     setKickedOut: (state, action) => {
       state.kickedOut = action.payload;
     },
+    setChatMessages: (state, action) => {
+      state.chatMessages = action.payload || [];
+    },
+    addChatMessage: (state, action) => {
+      state.chatMessages.push(action.payload);
+    },
+    clearChatMessages: (state) => {
+      state.chatMessages = [];
+    },
     resetSocket: (state) => {
       state.socket = null;
       state.isConnected = false;
       state.timeLeft = null;
       state.hasAnswered = false;
       state.kickedOut = false;
+      state.chatMessages = [];
     },
   },
 });
@@ -48,8 +59,9 @@ export const {
   setStudentName,
   setHasAnswered,
   setKickedOut,
+  setChatMessages,
+  addChatMessage,
+  clearChatMessages,
   resetSocket 
 } = socketSlice.actions;
 export default socketSlice.reducer;
-
-

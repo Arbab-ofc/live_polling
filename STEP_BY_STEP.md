@@ -129,8 +129,8 @@ Paste this into `backend/.env` as `MONGODB_URI=...`
 Edit `frontend/.env` file:
 
 ```env
-VITE_API_URL=http://localhost:5000
-VITE_SOCKET_URL=http://localhost:5000
+VITE_API_URL=http://localhost:3000
+VITE_SOCKET_URL=http://localhost:3000
 ```
 
 **For local development, these are correct as-is.**
@@ -383,5 +383,4 @@ Your Live Polling System is now deployed and working!
 **Need more help?**
 - See [SETUP_GUIDE.md](./SETUP_GUIDE.md) for detailed instructions
 - Check [DEPLOYMENT_CHECKLIST.md](./DEPLOYMENT_CHECKLIST.md) for common issues
-
 

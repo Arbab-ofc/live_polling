@@ -10,6 +10,15 @@ import { initializeSocket } from './socketHandlers/socketHandler.js';
 
 dotenv.config();
 
+const isProduction = process.env.NODE_ENV === 'production';
+const hasSecureSecret = process.env.JWT_SECRET && process.env.JWT_SECRET !== 'your-secret-key';
+const hasSecureTeacherPassword = process.env.TEACHER_PASSWORD && process.env.TEACHER_PASSWORD !== 'teacher123';
+
+if (isProduction && (!hasSecureSecret || !hasSecureTeacherPassword)) {
+  console.error('❌ Missing secure JWT_SECRET or TEACHER_PASSWORD in production. Set these env vars to continue.');
+  process.exit(1);
+}
+
 const app = express();
 const httpServer = createServer(app);
 
@@ -51,10 +60,9 @@ mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/intervue-
 // Initialize Socket.IO
 initializeSocket(io);
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 3000;
 
 httpServer.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`📡 Socket.IO server ready`);
 });
-

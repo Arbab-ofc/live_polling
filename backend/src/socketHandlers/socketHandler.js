@@ -6,6 +6,14 @@ import { v4 as uuidv4 } from 'uuid';
 const activeQuestions = new Map();
 const studentAnswers = new Map(); // questionId -> Set of socketIds who answered
 
+function clearActiveQuestionTimer(questionId) {
+  const timer = activeQuestions.get(questionId);
+  if (timer) {
+    clearInterval(timer);
+    activeQuestions.delete(questionId);
+  }
+}
+
 export function initializeSocket(io) {
   io.on('connection', (socket) => {
     console.log(`✅ Client connected: ${socket.id}`);
@@ -96,7 +104,9 @@ export function initializeSocket(io) {
     // Teacher starts a question
     socket.on('start_question', async (data) => {
       try {
-        const { pollId, question } = authTeacher(socket, data);
+        const authData = authTeacher(socket, data);
+        if (!authData) return;
+        const { pollId, question } = authData;
         if (!pollId || !question) return;
 
         const poll = await Poll.findById(pollId);
@@ -105,24 +115,17 @@ export function initializeSocket(io) {
           return;
         }
 
-        // Check if teacher can start a new question
+        // Prevent overlapping questions; require explicit end
         if (poll.isQuestionActive && poll.currentQuestionId) {
-          const currentQuestion = poll.questions.find(
-            q => q.questionId === poll.currentQuestionId
-          );
-          
-          if (currentQuestion && !currentQuestion.endedAt) {
-            // Check if all students have answered
-            const totalStudents = poll.sessions.length;
-            const answeredCount = currentQuestion.studentAnswers.length;
-            
-            if (totalStudents > 0 && answeredCount < totalStudents) {
-              socket.emit('error', { 
-                message: 'Cannot start new question. Not all students have answered the previous question.' 
-              });
-              return;
-            }
-          }
+          socket.emit('error', { 
+            message: 'Cannot start a new question until the current one is ended.' 
+          });
+          return;
+        }
+
+        // Clear any stale timer for the previous question
+        if (poll.currentQuestionId) {
+          clearActiveQuestionTimer(poll.currentQuestionId);
         }
 
         // Create new question
@@ -132,7 +135,8 @@ export function initializeSocket(io) {
           text: question.text,
           options: question.options.map(opt => ({
             text: opt.text,
-            votes: 0
+            votes: 0,
+            isCorrect: !!opt.isCorrect
           })),
           timeLimit: question.timeLimit || 60,
           startedAt: new Date(),
@@ -170,10 +174,69 @@ export function initializeSocket(io) {
       }
     });
 
+    // Teacher ends the current question explicitly
+    socket.on('end_question', async (data) => {
+      try {
+        const authData = authTeacher(socket, data);
+        if (!authData) return;
+        const { pollId } = authData;
+
+        if (!pollId) {
+          socket.emit('error', { message: 'PollId is required' });
+          return;
+        }
+
+        const poll = await Poll.findById(pollId);
+        if (!poll || !poll.isQuestionActive || !poll.currentQuestionId) {
+          socket.emit('error', { message: 'No active question to end' });
+          return;
+        }
+
+        const question = poll.questions.find(q => q.questionId === poll.currentQuestionId);
+        if (!question) {
+          socket.emit('error', { message: 'Question not found' });
+          return;
+        }
+
+        if (question.endedAt) {
+          socket.emit('error', { message: 'Question already ended' });
+          return;
+        }
+
+        question.endedAt = new Date();
+        question.resultsSaved = true;
+        poll.isQuestionActive = false;
+        await poll.save();
+
+        clearActiveQuestionTimer(question.questionId);
+
+        const total = question.studentAnswers.length;
+        const finalCounts = {};
+        const finalPercentages = {};
+
+        question.options.forEach((opt, idx) => {
+          finalCounts[idx] = opt.votes;
+          finalPercentages[idx] = total > 0 ? Math.round((opt.votes / total) * 100) : 0;
+        });
+
+        const roomName = `poll_${pollId}`;
+        io.to(roomName).emit('question_ended', {
+          counts: finalCounts,
+          percentages: finalPercentages,
+          total
+        });
+
+        console.log(`🛑 Teacher ended question ${question.questionId} in poll ${pollId}`);
+      } catch (error) {
+        console.error('Error in end_question:', error);
+        socket.emit('error', { message: 'Failed to end question' });
+      }
+    });
+
     // Student submits answer
     socket.on('submit_answer', async (data) => {
       try {
-        const { pollId, questionId, optionIndex, studentName, socketId } = data;
+        const { pollId, questionId, optionIndex, studentName } = data;
         
         if (!pollId || !questionId || optionIndex === undefined) {
           socket.emit('error', { message: 'Missing required fields' });
@@ -199,9 +262,10 @@ export function initializeSocket(io) {
         }
 
         // Check if student already answered (enforce single answer)
+        const session = poll.sessions.find(s => s.socketId === socket.id);
+        const tabId = socket.data.tabId || session?.tabId || data.tabId || socket.id;
         const hasAnswered = question.studentAnswers.some(
-          ans => ans.socketId === socket.id || 
-                 (ans.studentName === socket.data.name && ans.socketId === socket.id)
+          ans => ans.socketId === socket.id || ans.tabId === tabId
         );
 
         if (hasAnswered) {
@@ -220,6 +284,7 @@ export function initializeSocket(io) {
         question.studentAnswers.push({
           socketId: socket.id,
           studentName: socket.data.name || studentName,
+          tabId,
           optionIndex,
           submittedAt: new Date()
         });
@@ -246,6 +311,15 @@ export function initializeSocket(io) {
           counts,
           total,
           percentages
+        });
+
+        // Send correctness feedback to this student only
+        const correctOption = question.options.find(opt => opt.isCorrect);
+        const isCorrect = question.options[optionIndex]?.isCorrect || false;
+        socket.emit('answer_feedback', {
+          questionId,
+          isCorrect,
+          correctAnswer: correctOption ? correctOption.text : null
         });
 
         console.log(`✅ ${socket.data.name || studentName} answered question ${questionId}`);
@@ -332,7 +406,9 @@ export function initializeSocket(io) {
     // Teacher kicks a student
     socket.on('kick_student', async (data) => {
       try {
-        const { pollId, socketId: targetSocketId } = authTeacher(socket, data);
+        const authData = authTeacher(socket, data);
+        if (!authData) return;
+        const { pollId, socketId: targetSocketId } = authData;
         if (!pollId || !targetSocketId) return;
 
         const poll = await Poll.findById(pollId);
@@ -432,6 +508,7 @@ function startQuestionTimer(io, pollId, questionId, timeLimit, poll) {
 
     if (secondsLeft <= 0) {
       clearInterval(timerInterval);
+      activeQuestions.delete(questionId);
       
       // End question
       try {
@@ -440,6 +517,7 @@ function startQuestionTimer(io, pollId, questionId, timeLimit, poll) {
 
         const question = updatedPoll.questions.find(q => q.questionId === questionId);
         if (!question) return;
+        if (question.endedAt) return;
 
         question.endedAt = new Date();
         question.resultsSaved = true; // Mark results as saved
@@ -473,4 +551,3 @@ function startQuestionTimer(io, pollId, questionId, timeLimit, poll) {
   // Store timer reference (for cleanup if needed)
   activeQuestions.set(questionId, timerInterval);
 }
-

@@ -1,25 +1,68 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { createSocket } from '../services/socket';
 import { pollAPI } from '../services/api';
-import { setSocket, setConnected } from '../store/slices/socketSlice';
+import { setSocket, setConnected, addChatMessage, clearChatMessages, setChatMessages } from '../store/slices/socketSlice';
 import { setCurrentPoll, setCurrentQuestion, setResults, setParticipants } from '../store/slices/pollSlice';
 import Chat from '../components/Chat';
 
 function TeacherDashboard() {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const { teacherToken } = useSelector((state) => state.auth);
   const { currentPoll, currentQuestion, results, participants } = useSelector((state) => state.poll);
   const { socket } = useSelector((state) => state.socket);
 
-  const [pollId, setPollId] = useState('');
+  const [pollId, setPollId] = useState(() => {
+    const fromQuery = new URLSearchParams(location.search).get('pollId');
+    return fromQuery || localStorage.getItem('pollId') || '';
+  });
   const [questionText, setQuestionText] = useState('');
   const [options, setOptions] = useState([{ text: '', isCorrect: false }, { text: '', isCorrect: false }]);
   const [timeLimit, setTimeLimit] = useState(60);
   const [showChat, setShowChat] = useState(false);
   const [canStartQuestion, setCanStartQuestion] = useState(true);
+  const chatStorageKey = pollId ? `chat_${pollId}` : null;
+
+  // Sync pollId from URL if provided (e.g., returning from history)
+  useEffect(() => {
+    const fromQuery = new URLSearchParams(location.search).get('pollId');
+    if (fromQuery && fromQuery !== pollId) {
+      setPollId(fromQuery);
+      localStorage.setItem('pollId', fromQuery);
+    }
+  }, [location.search, pollId]);
+
+  
+  useEffect(() => {
+    if (!pollId || !teacherToken || !socket) return;
+
+    const restorePoll = async () => {
+      try {
+        const pollData = await pollAPI.getPoll(pollId);
+        dispatch(setCurrentPoll(pollData));
+        if (pollData.currentQuestionId) {
+          const q = pollData.questions.find(q => q.questionId === pollData.currentQuestionId);
+          if (q) {
+            dispatch(setCurrentQuestion({
+              questionId: q.questionId,
+              text: q.text,
+              options: q.options.map(o => o.text),
+              timeLimit: q.timeLimit,
+            }));
+            setCanStartQuestion(false);
+          }
+        }
+        socket.emit('teacher_join', { pollId });
+      } catch (error) {
+        console.error('Error restoring poll:', error);
+      }
+    };
+
+    restorePoll();
+  }, [pollId, teacherToken, socket, dispatch]);
 
   useEffect(() => {
     if (!teacherToken) {
@@ -40,6 +83,10 @@ function TeacherDashboard() {
       dispatch(setConnected(false));
     });
 
+    newSocket.on('chat_message', (data) => {
+      dispatch(addChatMessage(data));
+    });
+
     newSocket.on('error', (error) => {
       console.error('Socket error:', error);
       alert(error.message || 'An error occurred');
@@ -47,8 +94,22 @@ function TeacherDashboard() {
 
     return () => {
       newSocket.disconnect();
+      dispatch(clearChatMessages());
     };
   }, [teacherToken, navigate, dispatch]);
+
+  // Load stored chat history for this poll
+  useEffect(() => {
+    if (!chatStorageKey) return;
+    const stored = localStorage.getItem(chatStorageKey);
+    if (stored) {
+      try {
+        dispatch(setChatMessages(JSON.parse(stored)));
+      } catch {
+        // ignore parse errors
+      }
+    }
+  }, [chatStorageKey, dispatch]);
 
   useEffect(() => {
     if (!socket) return;
@@ -82,6 +143,7 @@ function TeacherDashboard() {
       socket.off('result_update');
       socket.off('question_started');
       socket.off('question_ended');
+      dispatch(clearChatMessages());
     };
   }, [socket, dispatch]);
 
@@ -92,6 +154,7 @@ function TeacherDashboard() {
         options: ['Option 1', 'Option 2'], // Provide at least 2 options as required by API
       });
       setPollId(newPollId);
+      localStorage.setItem('pollId', newPollId);
       
       const pollData = await pollAPI.getPoll(newPollId);
       dispatch(setCurrentPoll(pollData));
@@ -139,7 +202,7 @@ function TeacherDashboard() {
       pollId,
       question: {
         text: questionText,
-        options: validOptions.map(opt => ({ text: opt.text })),
+        options: validOptions.map(opt => ({ text: opt.text, isCorrect: !!opt.isCorrect })),
         timeLimit,
       },
     });
@@ -148,6 +211,19 @@ function TeacherDashboard() {
     setQuestionText('');
     setOptions([{ text: '', isCorrect: false }, { text: '', isCorrect: false }]);
     setCanStartQuestion(false);
+  };
+
+  const handleEndQuestion = () => {
+    if (!pollId || !currentQuestion) {
+      alert('No active question to end.');
+      return;
+    }
+    socket?.emit('end_question', { pollId });
+  };
+
+  const handleKick = (targetSocketId) => {
+    if (!targetSocketId || !pollId) return;
+    socket?.emit('kick_student', { pollId, socketId: targetSocketId });
   };
 
   if (!pollId) {
@@ -187,9 +263,9 @@ function TeacherDashboard() {
 
   return (
     <div className="min-h-screen p-4">
-      <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-large max-w-6xl mx-auto p-8 border border-white/20">
+      <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-large max-w-6xl mx-auto p-4 sm:p-8 border border-white/20">
         {/* Header */}
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
           <div className="flex items-center gap-2">
             <div className="bg-gradient-to-r from-primary-light to-primary-dark px-4 py-2 rounded-full flex items-center gap-2">
               <span className="text-white font-semibold">+ Intervue Poll</span>
@@ -214,19 +290,19 @@ function TeacherDashboard() {
 
         {/* Question Form */}
         <div className="mb-8">
-          <div className="flex items-center justify-between mb-4">
-            <label className="block text-sm font-medium">Enter your question</label>
-            <select
-              value={timeLimit}
-              onChange={(e) => setTimeLimit(Number(e.target.value))}
-              className="px-4 py-2 border border-gray-light rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-light"
-            >
-              <option value={30}>30 seconds</option>
-              <option value={60}>60 seconds</option>
-              <option value={90}>90 seconds</option>
-              <option value={120}>120 seconds</option>
-            </select>
-          </div>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <label className="block text-sm font-medium">Enter your question</label>
+          <select
+            value={timeLimit}
+            onChange={(e) => setTimeLimit(Number(e.target.value))}
+            className="px-4 py-2 border border-gray-light rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-light w-full sm:w-auto"
+          >
+            <option value={30}>30 seconds</option>
+            <option value={60}>60 seconds</option>
+            <option value={90}>90 seconds</option>
+            <option value={120}>120 seconds</option>
+          </select>
+        </div>
           <textarea
             value={questionText}
             onChange={(e) => setQuestionText(e.target.value)}
@@ -243,8 +319,8 @@ function TeacherDashboard() {
         <div className="mb-6">
           <h3 className="text-lg font-semibold mb-4">Edit Options</h3>
           {options.map((option, index) => (
-            <div key={index} className="flex items-center gap-4 mb-4">
-              <div className="w-8 h-8 rounded-full bg-primary-light text-white flex items-center justify-center font-bold">
+            <div key={index} className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 mb-4">
+              <div className="w-8 h-8 rounded-full bg-primary-light text-white flex items-center justify-center font-bold flex-shrink-0">
                 {index + 1}
               </div>
               <input
@@ -258,7 +334,7 @@ function TeacherDashboard() {
                 className="flex-1 px-4 py-2 border border-gray-light rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-light"
                 placeholder={`Option ${index + 1}`}
               />
-              <div className="flex items-center gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 w-full sm:w-auto">
                 <span className="text-sm font-medium">Is it Correct?</span>
                 <div className="flex gap-4">
                   <label className="flex items-center gap-2 cursor-pointer">
@@ -294,7 +370,7 @@ function TeacherDashboard() {
               {options.length > 2 && (
                 <button
                   onClick={() => handleRemoveOption(index)}
-                  className="text-red-500 hover:text-red-700"
+                  className="text-red-500 hover:text-red-700 self-start sm:self-center"
                 >
                   ×
                 </button>
@@ -367,19 +443,19 @@ function TeacherDashboard() {
         {/* Share Link */}
         <div className="mb-6 p-6 bg-gradient-to-r from-primary-light/10 to-secondary-light/10 rounded-xl border border-primary-light/20">
           <h3 className="text-lg font-semibold mb-2">Share Poll Link</h3>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <input
               type="text"
               readOnly
               value={`${window.location.origin}/student/join?pollId=${pollId}`}
-              className="flex-1 px-4 py-2 bg-white border border-gray-light rounded-lg text-sm"
+              className="w-full px-4 py-2 bg-white border border-gray-light rounded-lg text-sm"
             />
             <button
               onClick={() => {
                 navigator.clipboard.writeText(`${window.location.origin}/student/join?pollId=${pollId}`);
                 alert('Link copied to clipboard!');
               }}
-              className="px-4 py-2 bg-primary-light text-white rounded-lg hover:bg-primary-dark transition-colors"
+              className="px-4 py-2 bg-primary-light text-white rounded-lg hover:bg-primary-dark transition-colors w-full sm:w-auto text-center"
             >
               Copy
             </button>
@@ -390,10 +466,16 @@ function TeacherDashboard() {
         {participants.length > 0 && (
           <div className="mb-6">
             <h3 className="text-lg font-semibold mb-2">Participants ({participants.length})</h3>
-            <div className="flex flex-wrap gap-2">
-              {participants.map((p, idx) => (
-                <div key={idx} className="px-3 py-1 bg-gray-light rounded-full text-sm">
-                  {p.name}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {participants.map((p) => (
+                <div key={p.socketId} className="flex items-center justify-between px-3 py-2 bg-gray-light rounded-lg text-sm">
+                  <span>{p.name}</span>
+                  <button
+                    onClick={() => handleKick(p.socketId)}
+                    className="text-red-600 hover:text-red-800 font-medium"
+                  >
+                    Kick
+                  </button>
                 </div>
               ))}
             </div>
@@ -401,11 +483,19 @@ function TeacherDashboard() {
         )}
 
         {/* Ask Question Button */}
-        <div className="flex justify-end">
+        <div className="flex flex-col sm:flex-row sm:justify-end gap-3">
+          {!canStartQuestion && (
+            <button
+              onClick={handleEndQuestion}
+              className="text-gray-800 px-6 py-4 rounded-xl font-semibold border-2 border-primary-light/60 hover:bg-primary-light hover:text-white transition-all duration-200 w-full sm:w-auto"
+            >
+              End Question
+            </button>
+          )}
           <button
             onClick={handleStartQuestion}
             disabled={!canStartQuestion}
-            className="text-white px-10 py-4 rounded-xl font-bold text-lg shadow-2xl hover:shadow-glow transform hover:scale-110 transition-all duration-200 disabled:opacity-50 disabled:transform-none border-2 border-gray-dark/50"
+            className="text-white px-10 py-4 rounded-xl font-bold text-lg shadow-2xl hover:shadow-glow transform hover:scale-110 transition-all duration-200 disabled:opacity-50 disabled:transform-none border-2 border-gray-dark/50 w-full sm:w-auto text-center"
             style={{ 
               textShadow: '0 2px 4px rgba(0,0,0,0.5)',
               boxShadow: !canStartQuestion ? 'none' : '0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(255,255,255,0.1), inset 0 2px 4px rgba(255,255,255,0.1)',
@@ -420,7 +510,8 @@ function TeacherDashboard() {
       {/* Chat Button */}
       <button
         onClick={() => setShowChat(!showChat)}
-        className="fixed bottom-6 right-6 w-14 h-14 bg-gradient-to-r from-primary-DEFAULT to-primary-dark rounded-full flex items-center justify-center shadow-glow hover:shadow-lg transform hover:scale-110 transition-all duration-200"
+        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 w-14 h-14 rounded-full flex items-center justify-center shadow-xl hover:shadow-2xl transform hover:scale-110 transition-all duration-200 z-40 border-2 border-white"
+        style={{ background: '#7765DA', boxShadow: '0 0 0 3px rgba(255,255,255,0.85), 0 12px 28px rgba(0,0,0,0.35)' }}
       >
         <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
@@ -433,4 +524,3 @@ function TeacherDashboard() {
 }
 
 export default TeacherDashboard;
-

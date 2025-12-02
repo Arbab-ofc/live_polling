@@ -17,11 +17,9 @@ mongoose.connect(uri)
   .catch((err) => {
     console.error('❌ Connection failed:', err.message);
     console.log('\nTroubleshooting:');
-    console.log('1. Verify username: princesharma6727');
-    console.log('2. Verify password: Prince@0009');
-    console.log('3. Check MongoDB Atlas Network Access (IP whitelist)');
-    console.log('4. Ensure database user was created with correct permissions');
+    console.log('1. Verify MONGODB_URI is set correctly in your .env file');
+    console.log('2. Check MongoDB Atlas Network Access (IP whitelist)');
+    console.log('3. Ensure database user was created with correct permissions');
     process.exit(1);
   });
-
 

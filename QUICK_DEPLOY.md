@@ -60,8 +60,8 @@ node generate-secret.js
 
 Edit `frontend/.env`:
 ```env
-VITE_API_URL=http://localhost:5000
-VITE_SOCKET_URL=http://localhost:5000
+VITE_API_URL=http://localhost:3000
+VITE_SOCKET_URL=http://localhost:3000
 ```
 
 ### 5. Test Locally (2 minutes)
@@ -131,5 +131,4 @@ Go back to Render → Environment Variables → Update `CORS_ORIGIN` to your Ver
 Your app is live at your Vercel URL! 🎉
 
 **For detailed instructions, see [SETUP_GUIDE.md](./SETUP_GUIDE.md)**
-
 

@@ -108,7 +108,7 @@ npm run dev
 
 4. **Access the application**
 - Frontend: http://localhost:5173
-- Backend API: http://localhost:5000
+- Backend API: http://localhost:3000
 
 ### Docker Setup
 
@@ -292,7 +292,7 @@ docker run -p 5173:5173 --env-file .env intervue-frontend
 
 ### Backend (.env)
 ```env
-PORT=5000
+PORT=3000
 MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/intervue-polling
 JWT_SECRET=your-secret-key-change-in-production
 TEACHER_PASSWORD=teacher123
@@ -302,8 +302,8 @@ NODE_ENV=development
 
 ### Frontend (.env)
 ```env
-VITE_API_URL=http://localhost:5000
-VITE_SOCKET_URL=http://localhost:5000
+VITE_API_URL=http://localhost:3000
+VITE_SOCKET_URL=http://localhost:3000
 ```
 
 ## 🐛 Troubleshooting
@@ -344,4 +344,3 @@ This project is created for Intervue.io SDE Intern assignment.
 ---
 
 **Note**: This is a production-ready implementation following all specified requirements and acceptance criteria. The system is designed to be scalable, maintainable, and follows best practices for real-time applications.
-

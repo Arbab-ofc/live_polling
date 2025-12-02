@@ -15,8 +15,8 @@ cp .env.example .env
 ```
 
 3. Update `.env` with your backend URLs:
-- `VITE_API_URL`: Backend API URL (default: http://localhost:5000)
-- `VITE_SOCKET_URL`: Socket.IO server URL (default: http://localhost:5000)
+- `VITE_API_URL`: Backend API URL (default: http://localhost:3000)
+- `VITE_SOCKET_URL`: Socket.IO server URL (default: http://localhost:3000)
 
 ## Run
 
@@ -52,5 +52,4 @@ Build and run with Docker:
 docker build -t intervue-frontend .
 docker run -p 5173:5173 --env-file .env intervue-frontend
 ```
-
 
